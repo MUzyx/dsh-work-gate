@@ -2,8 +2,6 @@
 
 **简体中文** · [English](README.en.md)
 
-[English](README.md) · **简体中文**
-
 一个 [DSH](https://github.com/deepseek-ai/deepseek-harness) 插件：当 agent 明显在「自己硬干一整件事」而不是派活时，拦下写入。
 
 如果见过 agent 连读十二个文件、跑六次搜索、然后开始一个一个手工改 —— 这个闸门就是为那个场景写的。它不唠叨，直接拒掉工具调用，让 agent 自己解释。

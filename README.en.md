@@ -2,8 +2,6 @@
 
 [简体中文](README.md) · **English**
 
-**English** · [简体中文](README.zh-CN.md)
-
 A [DSH](https://github.com/deepseek-ai/deepseek-harness) plugin that vetoes construction when the agent is clearly doing a whole task itself instead of delegating.
 
 If you have ever watched an agent read twelve files, run six searches, then start hand-editing everything one file at a time — this gate is for you. It does not nag. It declines the tool call and makes the agent justify itself.
