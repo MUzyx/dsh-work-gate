@@ -59,6 +59,8 @@ npm install dsh-work-gate
 
 在 DSH profile 里启用这个 bundle。包自带 `cordis.patch.yml`，走插件管理器装完就行。
 
+npm 上的版本可能比仓库旧，以 [GitHub 仓库](https://github.com/MUzyx/dsh-work-gate) 为准。
+
 手工装（本仓库自己就是这么跑的）：把目录拷进 `~/.dsh/profiles/<profile>/node_modules/dsh-work-gate`，在 `dependencies` 里加 `"dsh-work-gate": "0.4.1"`，在 `dsh.profile.bundles` 末尾追加 `"dsh-work-gate"`，重启 DSH。
 
 ## 调参

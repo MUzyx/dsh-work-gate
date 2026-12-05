@@ -31,5 +31,13 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MUzyx/dsh-work-gate.git"
+  },
+  "homepage": "https://github.com/MUzyx/dsh-work-gate#readme",
+  "bugs": {
+    "url": "https://github.com/MUzyx/dsh-work-gate/issues"
   }
 }
