@@ -1,6 +1,6 @@
 {
   "name": "dsh-work-gate",
-  "version": "0.4.1",
+  "version": "0.4.4",
   "description": "A DSH plugin that vetoes construction when the agent is clearly doing a whole task itself instead of delegating.",
   "type": "module",
   "main": "index.js",

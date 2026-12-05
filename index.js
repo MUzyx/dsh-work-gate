@@ -25,7 +25,7 @@ import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 
 export const name = "dsh-work-gate";
-export const version = "0.4.1";
+export const version = "0.4.4";
 export const inject = ["tools"];
 
 const CONSTRUCTION = new Set(["write", "edit"]);
