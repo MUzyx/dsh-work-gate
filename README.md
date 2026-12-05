@@ -1,80 +1,82 @@
 # dsh-work-gate
 
-**English** · [简体中文](README.zh-CN.md)
+**简体中文** · [English](README.en.md)
 
-A [DSH](https://github.com/deepseek-ai/deepseek-harness) plugin that vetoes construction when the agent is clearly doing a whole task itself instead of delegating.
+[English](README.md) · **简体中文**
 
-If you have ever watched an agent read twelve files, run six searches, then start hand-editing everything one file at a time — this gate is for you. It does not nag. It declines the tool call and makes the agent justify itself.
+一个 [DSH](https://github.com/deepseek-ai/deepseek-harness) 插件：当 agent 明显在「自己硬干一整件事」而不是派活时，拦下写入。
+
+如果见过 agent 连读十二个文件、跑六次搜索、然后开始一个一个手工改 —— 这个闸门就是为那个场景写的。它不唠叨，直接拒掉工具调用，让 agent 自己解释。
 
 ---
 
-## What it does
+## 它做什么
 
-Two conditions, both evaluated inside `tools/pre-execute` — the only hook in DSH that can actually veto a tool call before it runs.
+两条判据，都塞在 `tools/pre-execute` 里 —— 这是 DSH 里唯一能在调用真正执行前否决它的挂点。
 
-### 1. Multi-file
+### 一、多文件
 
-This turn has already touched more than `threshold` **distinct files** through `write` / `edit`.
+本轮已经通过 `write` / `edit` 碰过超过 `threshold` 个**不同文件**。
 
-Five files in one turn is an implementation task, not a one-line fix. The gate denies the call.
+一轮改五个文件，那不是修一处，那是一件事。闸门拒绝这次调用。
 
-> This turn has already touched 6 distinct files. That is a task, not a one-line change.
-> Hand it to a subagent, or say why it has to be you. (Cleared — the next call goes through.)
+> 本轮已经碰过 6 个不同文件了。这已经不是「改一处」，是一件事。
+> 换个手，或者在回复里说明为什么必须自己做。（已清零，再调一次就放行。）
 
-### 2. Long-run
+### 二、长链条
 
-This turn has made more than `longRunCalls` tool calls, **never delegated once**, and is now about to write.
+本轮工具调用超过 `longRunCalls` 次、**一次没派过子代理**，现在又要动手写。
 
-That pattern — "explored for fifteen rounds, then did it myself" — is precisely the behaviour this gate exists to interrupt.
+「查了十五轮，然后自己干了」—— 这正是闸门要打断的行为模式。
 
-> This turn has made 21 tool calls and never delegated. You are about to start editing,
-> which usually means this is a whole task rather than a small fix.
-> Consider handing it to a subagent first. (Call again if it really is yours — this only fires once.)
+> 这一轮已经调了 21 次工具、一次没派过子代理，现在要动手改了。
+> 这多半不是「改一处」，是一条完整的活 —— 停下来想一下是不是该派出去。
+> （如果确实是自己的活，再调一次就放行，这个只触发一次。）
 
-Both conditions fire **at most once per user turn** and clear immediately. A deliberate override costs exactly one extra call. The gate is a speed bump, not a wall.
+两条判据**每个用户回合各最多触发一次**，触发后立刻清零。想强行绕过，成本就是多一次调用。它是减速带，不是墙。
 
-## What it deliberately ignores
+## 它故意不管的东西
 
-| Tool | Why |
+| 工具 | 原因 |
 | --- | --- |
-| `run_code` | It is the PTC transport layer, not a construction step. Counting it would make the gate fire on everything. |
-| `subagent` / `subagent_fork` / `send_message` | Delegating is the desired behaviour. Seeing one of these marks the turn as "this agent knows how to hand work off". |
-| Shell / read / search tools | Reading state is not building state. Only `write` and `edit` count toward the file total. |
+| `run_code` | 它是 PTC 的传输层，不是施工步骤。算进去会让闸门对一切开火。 |
+| `subagent` / `subagent_fork` / `send_message` | 派活是期望行为。见到其中之一，就把本轮标记为「这个 agent 知道怎么交出去」。 |
+| shell / read / search | 读状态不是建状态。只有 `write` 与 `edit` 计入文件数。 |
 
-## Install
+## 安装
 
 ```bash
 npm install dsh-work-gate
 ```
 
-Then make sure the bundle is enabled in your DSH profile. The package ships its own `cordis.patch.yml`, so installing through the plugin manager is enough.
+然后在 DSH profile 里启用这个 bundle。包自带 `cordis.patch.yml`，走插件管理器装完即可。
 
-Manual install (what this repo was developed against): copy the folder into `~/.dsh/profiles/<profile>/node_modules/dsh-work-gate`, add `"dsh-work-gate": "0.4.1"` to `dependencies`, and append `"dsh-work-gate"` to `dsh.profile.bundles`. Restart DSH.
+手工安装（本仓库就是这么开发的）：把目录拷到 `~/.dsh/profiles/<profile>/node_modules/dsh-work-gate`，在 `dependencies` 加 `"dsh-work-gate": "0.4.1"`，在 `dsh.profile.bundles` 末尾追加 `"dsh-work-gate"`，然后重启 DSH。
 
-## Configure
+## 配置
 
-Defaults are chosen for a mixed workflow — half conversation, half small edits:
+默认值按「一半聊天、一半随手小改」的工作流调过：
 
 ```yaml
 - insert:
     - id: work-gate
       name: dsh-work-gate
       config:
-        threshold: 5        # distinct files per turn before denying
-        longRunCalls: 20    # tool calls without delegation before denying a write
+        threshold: 5        # 一轮改到第几个不同文件就拦
+        longRunCalls: 20    # 调多少次工具还没派活，又要动手写就拦
         enabled: true
         logPath: "~/.dsh/state/work-gate.log"
 ```
 
-**Tuning guidance**
+**调参建议**
 
-- Lower `threshold` (3) if you *never* want the agent editing more than a couple of files per turn. Expect friction on legitimate refactors.
-- Raise `longRunCalls` (30-40) if your work routinely involves long read-heavy investigation followed by one small write.
-- Set `enabled: false` to keep the plugin installed but dormant. It will still log its `apply` line, so you can confirm it loaded.
+- 如果**从来**不希望 agent 一轮改超过两三个文件，把 `threshold` 降到 3。代价是正常的重构也会被拦。
+- 如果你的活常年是「长时间只读调研 + 最后写一处」，把 `longRunCalls` 提到 30–40。
+- `enabled: false` 可以保留插件但让它休眠。它仍然会写 `apply` 那行日志，方便确认它加载了。
 
-## Verification
+## 验证是否生效
 
-The plugin appends one line per event to `logPath` (default `~/.dsh/state/work-gate.log`):
+插件每发生一件事就往 `logPath`（默认 `~/.dsh/state/work-gate.log`）追加一行：
 
 ```
 2026-12-05T01:45:47.540Z apply: threshold=5 longRunCalls=20 enabled=true
@@ -83,65 +85,65 @@ The plugin appends one line per event to `logPath` (default `~/.dsh/state/work-g
 2026-12-05T01:46:44.827Z DENY multi-file: size=6
 ```
 
-If you see the `apply` line but never a `pre-execute` line, the plugin loaded but nothing has triggered it yet — that is expected. Write a file and check again.
+只看到 `apply` 行、没有 `pre-execute` 行，说明插件加载了但还没被触发 —— 这是正常的。写一个文件再看。
 
-## How it works, and the two ways that do not work
+## 它是怎么做出来的，以及两条走不通的路
 
-This is the part worth reading if you are building something similar. Getting a DSH plugin to observe tool calls took three attempts; the first two failed for reasons that are not obvious from the documentation.
+这一段是做同类插件的人最该看的。让 DSH 插件感知工具调用试了三次，前两次失败的原因从文档里看不出来。
 
-### ❌ Attempt 1: read `agent.session.events`
+### ❌ 第一次：读 `agent.session.events`
 
-The obvious idea — the session object must hold its own event log, so just count events on it.
+最直觉的想法 —— session 对象总该有它自己的事件日志，直接在它上面计数。
 
-**It does not exist.** The `Session` class in `@deepseek-ai/dsh-session/lib/index.js` exposes `log`, `header`, `eventsSnapshot`, `firstLiveSeq`, `get surface()`, `get id()`, `get seq()` — but no `events` property at all. Reading it yields `undefined`, `Array.isArray(undefined)` is false, and the hook silently falls through on every call. The plugin looks installed, logs nothing, and intercepts nothing.
+**它不存在。** `@deepseek-ai/dsh-session/lib/index.js` 里 `Session` 类暴露的是 `log`、`header`、`eventsSnapshot`、`firstLiveSeq`、`get surface()`、`get id()`、`get seq()` —— 没有 `events` 属性。读出来是 `undefined`，`Array.isArray(undefined)` 为 false，钩子每次静默穿透。插件看起来装好了，不写日志、不拦任何东西。
 
-The historical accessors (`snapshotEvents`, `ownEvents()`, `eventAt(seq)`) are all marked `@deprecated`.
+历史上的访问器（`snapshotEvents`、`ownEvents()`、`eventAt(seq)`）全标了 `@deprecated`。
 
-**Lesson:** a silently-undefined field is worse than a crash. Add a log line the first time your hook runs, or you will never know it did.
+**教训：** 字段静默为 undefined 比直接报错更糟。钩子第一次跑的时候就得打一行日志，否则永远不知道它到底跑没跑。
 
-### ❌ Attempt 2: count in `tools/post-execute`
+### ❌ 第二次：在 `tools/post-execute` 里记账
 
-Copying `@deepseek-ai/dsh-repeat-tool-reminder` — keep a `WeakMap<Agent, Chain>`, increment in `tools/post-execute`, reset on `agent/pre-step` when a user message arrives.
+抄 `@deepseek-ai/dsh-repeat-tool-reminder` —— 维护 `WeakMap<Agent, Chain>`，在 `tools/post-execute` 里加一，`agent/pre-step` 收到用户消息时清空。
 
-12/12 unit tests passed against a mocked pipeline. It never fired in production.
+对着 mock 的管线跑了 12 条单测，全过。上线一次没触发。
 
-**Under PTC, inner tool calls go through the executor's `prepare()` path, and the post-execute side does not see them the same way.** Whether that is a bug or a design choice, the effect is the same: accounting that happens after the call is unreliable for a gate that must act before it.
+**PTC 下内层工具调用走的是执行器的 `prepare()` 路径，post-execute 那侧看到的不是同一回事。** 不管这是 bug 还是设计，效果一样：对一个必须在调用前动手的闸门来说，事后记账不可靠。
 
-### ✅ Attempt 3: do everything in `tools/pre-execute`
+### ✅ 第三次：全塞进 `tools/pre-execute`
 
-Stop relying on a separate accounting hook. Count inside the gate itself:
+不再依赖单独的记账钩子，在闸门自己里数：
 
-- increment the call counter for **every** tool call
-- add the normalised path for **every** `write`/`edit`
-- check the thresholds in the same handler, before returning
+- 每一次工具调用都把计数器加一
+- 每一次 `write`/`edit` 都把归一化后的路径塞进集合
+- 在同一个 handler 里、return 之前判阈值
 
-That is the current implementation. It runs, it logs, and it denies.
+这就是现在的实现。它跑起来了，写了日志，也确实拦住了。
 
-Relevant hook plumbing, for reference:
+参考一下挂点：
 
 ```js
 // @deepseek-ai/dsh-tools/lib/pipeline.js
 waterfall(carrier, "tools/pre-execute", exec, () => Promise.resolve({ kind: "allow" }));
-// denial is materialised a few lines later
+// 拒绝结果在几行之后物化
 ```
 
-`tools/pre-execute` receives `(exec, next)` where `exec` has `{ agent, name, arguments }`. Return `{ kind: "deny", reason: "..." }` to veto; call `next()` to pass through.
+`tools/pre-execute` 的签名是 `(exec, next)`，`exec` 里有 `{ agent, name, arguments }`。返回 `{ kind: "deny", reason: "..." }` 是否决，调 `next()` 是放行。
 
-### Two smaller things that cost time
+### 另外两个费了点时间的小坑
 
-- **`export const name` is mandatory.** A module with only `export function apply(ctx, config)` is silently not loaded. The name must match the `name:` field in `cordis.patch.yml`. If your plugin "loads" but never runs, check this first.
-- **`cordis.patch.yml` overrides code defaults.** Changing `const threshold = ... : 5` in `index.js` does nothing if the patch file pins `threshold: 3`. The file wins. Change both.
+- **`export const name` 是必须的。** 只有 `export function apply(ctx, config)` 的模块会被静默跳过，不加载。名字必须和 `cordis.patch.yml` 里的 `name:` 一致。如果插件「装了但没跑」，先查这个。
+- **`cordis.patch.yml` 会盖掉代码里的默认值。** `index.js` 里写 `const threshold = ... : 5` 没用，只要 patch 文件里钉着 `threshold: 3`。文件赢。两边都得改。
 
-## Observed cost
+## 开销
 
-One gate evaluation per tool call, no I/O except a single `appendFileSync` when a decision fires. 4,000 bytes of code, zero runtime dependencies. The denial message costs one extra round-trip, which is the point.
+每次工具调用一次判断，除决策触发时一次 `appendFileSync` 外无 I/O。4,000 字节代码，零运行时依赖。拒绝消息的代价是多一次往返 —— 那正是它的目的。
 
-## Limits
+## 局限
 
-- It cannot tell whether a task *should* have been delegated — only that the pattern looks like one that usually should. False positives cost one extra tool call.
-- It does not prevent the agent from doing the work badly; it only forces a moment of self-justification before the sixth file.
-- It is per-agent. Subagents have their own counters, so a subagent doing its assigned multi-file task is not blocked by the parent's state.
+- 它判断不出一个任务「应不应该」派出去，只能判断这个模式像不像。误判的代价是多一次工具调用。
+- 它不能阻止 agent 把活干砸，只能在改到第六个文件之前逼它自我交代一句。
+- 它是按 agent 隔离的。子代理有自己的计数器，子代理干它被分配的活不会被父会话的状态拦住。
 
-## License
+## 许可证
 
 MIT
