@@ -2,79 +2,89 @@
 
 **简体中文** · [English](README.en.md)
 
-一个 [DSH](https://github.com/deepseek-ai/deepseek-harness) 插件：当 agent 明显在「自己硬干一整件事」而不是派活时，拦下写入。
+一个 [DSH](https://github.com/deepseek-ai/deepseek-harness) 插件，专门拦一种情况：agent 明明在独自干一整件事，却不肯派出去。
 
-如果见过 agent 连读十二个文件、跑六次搜索、然后开始一个一个手工改 —— 这个闸门就是为那个场景写的。它不唠叨，直接拒掉工具调用，让 agent 自己解释。
+你应该见过这个场面。它读了十几个文件、搜了七八轮、跑了几条命令，然后开始一个一个手工改文件。改到第五第六个的时候你才发现，这活本来就该派个子代理去干，或者一开始就该问你一句。
+
+这个插件就在那一刻把它按住。它不提醒，直接拒掉那次工具调用，让 agent 自己解释一句。
 
 ---
 
-## 它做什么
+## 两条规则
 
-两条判据，都塞在 `tools/pre-execute` 里 —— 这是 DSH 里唯一能在调用真正执行前否决它的挂点。
+下面引用的报错原文是英文（仓库版就这么输出）。本机自用那份我换成了中文，逻辑完全一样，只有文案不同。
 
-### 一、多文件
+两条都挂在 `tools/pre-execute` 上。这是 DSH 里唯一一个能在工具真正跑起来之前说不的地方。
 
-本轮已经通过 `write` / `edit` 碰过超过 `threshold` 个**不同文件**。
+### 一、改的文件太多
 
-一轮改五个文件，那不是修一处，那是一件事。闸门拒绝这次调用。
+这一轮里它已经用 `write` 或 `edit` 碰过超过 `threshold` 个不同的文件，现在又要写。
 
-> 本轮已经碰过 6 个不同文件了。这已经不是「改一处」，是一件事。
-> 换个手，或者在回复里说明为什么必须自己做。（已清零，再调一次就放行。）
+改五个文件已经不是「顺手修一下」了，那是完整的一件事。这时候拦一下，让它要么换手，要么解释为什么这件事非得自己做。
 
-### 二、长链条
+```
+This turn has already touched 6 distinct files. That is a task, not a one-line change.
+Hand it to a subagent, or say why it has to be you. (Cleared — the next call goes through.)
+```
 
-本轮工具调用超过 `longRunCalls` 次、**一次没派过子代理**，现在又要动手写。
+### 二、查了半天还不动手派活
 
-「查了十五轮，然后自己干了」—— 这正是闸门要打断的行为模式。
+这一轮工具调用超过 `longRunCalls` 次，其中一次都没派过子代理，现在又要开始写。
 
-> 这一轮已经调了 21 次工具、一次没派过子代理，现在要动手改了。
-> 这多半不是「改一处」，是一条完整的活 —— 停下来想一下是不是该派出去。
-> （如果确实是自己的活，再调一次就放行，这个只触发一次。）
+「研究了二十轮，最后一咬牙自己干了」—— 就是这个模式。活都摸清了，其实是该交出去的时候。
 
-两条判据**每个用户回合各最多触发一次**，触发后立刻清零。想强行绕过，成本就是多一次调用。它是减速带，不是墙。
+```
+This turn has made 21 tool calls and never delegated. You are about to start editing,
+which usually means this is a whole task rather than a small fix.
+Consider handing it to a subagent first. (Call again if it really is yours — this only fires once.)
+```
 
-## 它故意不管的东西
+两条规则每个用户回合各最多触发一次，触发完立刻清零。想硬闯也拦不住，代价就是多调一次工具。
 
-| 工具 | 原因 |
+**它就是个减速带。想硬闯拦不住，撞上去就是慢一拍。**
+
+## 它故意不管的
+
+| 工具 | 为什么不管 |
 | --- | --- |
-| `run_code` | 它是 PTC 的传输层，不是施工步骤。算进去会让闸门对一切开火。 |
-| `subagent` / `subagent_fork` / `send_message` | 派活是期望行为。见到其中之一，就把本轮标记为「这个 agent 知道怎么交出去」。 |
-| shell / read / search | 读状态不是建状态。只有 `write` 与 `edit` 计入文件数。 |
+| `run_code` | PTC 模式下所有工具调用都从这里走，算进去等于对一切开火 |
+| `subagent` / `subagent_fork` / `send_message` | 派活正是希望它做的事，一见到就把这一轮标成「它知道怎么交出去」 |
+| shell / read / search | 读状态不算建东西，只有 `write` 和 `edit` 才计入文件数 |
 
-## 安装
+## 装法
 
 ```bash
 npm install dsh-work-gate
 ```
 
-然后在 DSH profile 里启用这个 bundle。包自带 `cordis.patch.yml`，走插件管理器装完即可。
+在 DSH profile 里启用这个 bundle。包自带 `cordis.patch.yml`，走插件管理器装完就行。
 
-手工安装（本仓库就是这么开发的）：把目录拷到 `~/.dsh/profiles/<profile>/node_modules/dsh-work-gate`，在 `dependencies` 加 `"dsh-work-gate": "0.4.1"`，在 `dsh.profile.bundles` 末尾追加 `"dsh-work-gate"`，然后重启 DSH。
+手工装（本仓库自己就是这么跑的）：把目录拷进 `~/.dsh/profiles/<profile>/node_modules/dsh-work-gate`，在 `dependencies` 里加 `"dsh-work-gate": "0.4.1"`，在 `dsh.profile.bundles` 末尾追加 `"dsh-work-gate"`，重启 DSH。
 
-## 配置
+## 调参
 
-默认值按「一半聊天、一半随手小改」的工作流调过：
+默认值是按「一半聊天、一半随手小改」这种用法调的：
 
 ```yaml
 - insert:
     - id: work-gate
       name: dsh-work-gate
       config:
-        threshold: 5        # 一轮改到第几个不同文件就拦
-        longRunCalls: 20    # 调多少次工具还没派活，又要动手写就拦
+        threshold: 5        # 一轮改到第几个不同文件时拦
+        longRunCalls: 20    # 调多少次工具还没派活、又要写，就拦
         enabled: true
         logPath: "~/.dsh/state/work-gate.log"
 ```
 
-**调参建议**
+几个常见的调法：
 
-- 如果**从来**不希望 agent 一轮改超过两三个文件，把 `threshold` 降到 3。代价是正常的重构也会被拦。
-- 如果你的活常年是「长时间只读调研 + 最后写一处」，把 `longRunCalls` 提到 30–40。
-- `enabled: false` 可以保留插件但让它休眠。它仍然会写 `apply` 那行日志，方便确认它加载了。
+- 你**完全**不能接受一轮改超过两三个文件：`threshold` 降到 3。代价是正常重构也会被拦一下。
+- 你的活常年是「长时间只读调研 + 最后写一处」：`longRunCalls` 提到 30 到 40。
+- `enabled: false` 可以让它留着但休眠。它照样会写一行 `apply` 日志，方便你确认它加载了。
 
-## 验证是否生效
+## 怎么确认它在干活
 
-插件每发生一件事就往 `logPath`（默认 `~/.dsh/state/work-gate.log`）追加一行：
+每发生一件事，它就往 `logPath`（默认 `~/.dsh/state/work-gate.log`）追加一行：
 
 ```
 2026-12-05T01:45:47.540Z apply: threshold=5 longRunCalls=20 enabled=true
@@ -83,41 +93,43 @@ npm install dsh-work-gate
 2026-12-05T01:46:44.827Z DENY multi-file: size=6
 ```
 
-只看到 `apply` 行、没有 `pre-execute` 行，说明插件加载了但还没被触发 —— 这是正常的。写一个文件再看。
+只看到 `apply` 那行、没有 `pre-execute`，说明插件加载了但还没被碰过。写个文件再看，就有了。
 
-## 它是怎么做出来的，以及两条走不通的路
+## 它是怎么被逼出来的
 
-这一段是做同类插件的人最该看的。让 DSH 插件感知工具调用试了三次，前两次失败的原因从文档里看不出来。
+这一段大概是想做同类插件的人最该看的。让插件看见工具调用这件事，我试了三次，前两次都失败，而且失败的样子从文档里完全看不出来。
 
-### ❌ 第一次：读 `agent.session.events`
+### 第一次：去读 `agent.session.events`
 
-最直觉的想法 —— session 对象总该有它自己的事件日志，直接在它上面计数。
+最直觉的路子。session 对象手里总该有它自己那份事件日志吧，直接在上面数就行。
 
-**它不存在。** `@deepseek-ai/dsh-session/lib/index.js` 里 `Session` 类暴露的是 `log`、`header`、`eventsSnapshot`、`firstLiveSeq`、`get surface()`、`get id()`、`get seq()` —— 没有 `events` 属性。读出来是 `undefined`，`Array.isArray(undefined)` 为 false，钩子每次静默穿透。插件看起来装好了，不写日志、不拦任何东西。
+**它没有这个属性。** 翻 `@deepseek-ai/dsh-session/lib/index.js`，`Session` 类真正露出来的是 `log`、`header`、`eventsSnapshot`、`firstLiveSeq`，加上 `get surface()`、`get id()`、`get seq()` 这几个 getter。没有 `events`。
 
-历史上的访问器（`snapshotEvents`、`ownEvents()`、`eventAt(seq)`）全标了 `@deprecated`。
+读出来是 `undefined`，`Array.isArray(undefined)` 是 false，钩子每次都一声不响地穿透过去。插件看起来装好了，什么都没写、什么都没拦。
 
-**教训：** 字段静默为 undefined 比直接报错更糟。钩子第一次跑的时候就得打一行日志，否则永远不知道它到底跑没跑。
+那些以前的访问器（`snapshotEvents`、`ownEvents()`、`eventAt(seq)`）现在全标着 `@deprecated`。
 
-### ❌ 第二次：在 `tools/post-execute` 里记账
+**这里的教训是**：字段静默变成 undefined，比直接报错难查得多。钩子第一次跑的时候就得打一行日志，不然你永远不知道它到底跑起来了没有。
 
-抄 `@deepseek-ai/dsh-repeat-tool-reminder` —— 维护 `WeakMap<Agent, Chain>`，在 `tools/post-execute` 里加一，`agent/pre-step` 收到用户消息时清空。
+### 第二次：在 `tools/post-execute` 里记账
 
-对着 mock 的管线跑了 12 条单测，全过。上线一次没触发。
+抄 `@deepseek-ai/dsh-repeat-tool-reminder` 的做法。自己维护一个 `WeakMap<Agent, Chain>`，在 `tools/post-execute` 加一，`agent/pre-step` 收到用户消息时清空。
 
-**PTC 下内层工具调用走的是执行器的 `prepare()` 路径，post-execute 那侧看到的不是同一回事。** 不管这是 bug 还是设计，效果一样：对一个必须在调用前动手的闸门来说，事后记账不可靠。
+对着一套 mock 管线跑了 12 条单测，全绿。上线之后一次都没触发。
 
-### ✅ 第三次：全塞进 `tools/pre-execute`
+**原因是 PTC 下内层工具调用走的是执行器的 `prepare()` 那条路，post-execute 那侧看到的根本不是同一份东西。** 这算 bug 还是设计我说不准，但效果是一样的：对一个必须在调用前动手的闸门来说，事后记账靠不住。
 
-不再依赖单独的记账钩子，在闸门自己里数：
+### 第三次：全部塞进 `tools/pre-execute`
 
-- 每一次工具调用都把计数器加一
-- 每一次 `write`/`edit` 都把归一化后的路径塞进集合
+不再指望什么单独的记账钩子，干脆在闸门里面自己数：
+
+- 每来一次工具调用，计数器加一
+- 每次 `write` / `edit`，把归一化后的路径塞进一个集合
 - 在同一个 handler 里、return 之前判阈值
 
-这就是现在的实现。它跑起来了，写了日志，也确实拦住了。
+现在的实现就是这个。它跑起来了，写日志了，也真的拦住过。
 
-参考一下挂点：
+挂点长这样：
 
 ```js
 // @deepseek-ai/dsh-tools/lib/pipeline.js
@@ -125,22 +137,22 @@ waterfall(carrier, "tools/pre-execute", exec, () => Promise.resolve({ kind: "all
 // 拒绝结果在几行之后物化
 ```
 
-`tools/pre-execute` 的签名是 `(exec, next)`，`exec` 里有 `{ agent, name, arguments }`。返回 `{ kind: "deny", reason: "..." }` 是否决，调 `next()` 是放行。
+`tools/pre-execute` 的签名是 `(exec, next)`，`exec` 里面是 `{ agent, name, arguments }`。返回 `{ kind: "deny", reason: "..." }` 就是否决，调 `next()` 就是放行。
 
-### 另外两个费了点时间的小坑
+### 另外两个小坑，各花了我半小时
 
-- **`export const name` 是必须的。** 只有 `export function apply(ctx, config)` 的模块会被静默跳过，不加载。名字必须和 `cordis.patch.yml` 里的 `name:` 一致。如果插件「装了但没跑」，先查这个。
-- **`cordis.patch.yml` 会盖掉代码里的默认值。** `index.js` 里写 `const threshold = ... : 5` 没用，只要 patch 文件里钉着 `threshold: 3`。文件赢。两边都得改。
+- **`export const name` 少不了。** 只写 `export function apply(ctx, config)` 的模块会被静默跳过，压根不加载。这个名字还必须和 `cordis.patch.yml` 里的 `name:` 一字不差。插件「装上了但没反应」的话，先查这个。
+- **`cordis.patch.yml` 会盖掉代码里的默认值。** `index.js` 里写 `const threshold = ... : 5` 没用，只要 patch 文件里钉着 `threshold: 3`，就是文件赢。两边都得改。
 
 ## 开销
 
-每次工具调用一次判断，除决策触发时一次 `appendFileSync` 外无 I/O。4,000 字节代码，零运行时依赖。拒绝消息的代价是多一次往返 —— 那正是它的目的。
+每次工具调用做一次判断。除了拦下来那次要写一行日志，没有别的 IO。代码四千字节，零运行时依赖。被拦的代价是多一次往返，那本来就是它的目的。
 
-## 局限
+## 它做不到的事
 
-- 它判断不出一个任务「应不应该」派出去，只能判断这个模式像不像。误判的代价是多一次工具调用。
-- 它不能阻止 agent 把活干砸，只能在改到第六个文件之前逼它自我交代一句。
-- 它是按 agent 隔离的。子代理有自己的计数器，子代理干它被分配的活不会被父会话的状态拦住。
+- 它判断不出一件事「该不该」派出去，只能判断这个形状像不像。判错了，代价就是多调一次工具。
+- 它救不了把活干砸的 agent，只能在改到第六个文件之前逼它说句话。
+- 它按 agent 隔离。子代理有自己的计数器，子代理干自己那份活不会被主会话的状态拦住。
 
 ## 许可证
 
