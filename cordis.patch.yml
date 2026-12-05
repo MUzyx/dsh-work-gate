@@ -1,0 +1,7 @@
+- insert:
+    - id: work-gate
+      name: dsh-work-gate
+      config:
+        threshold: 5
+        longRunCalls: 20
+        enabled: true
